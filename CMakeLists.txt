@@ -1,14 +1,6 @@
-cmake_minimum_required(VERSION 3.23)
+cmake_minimum_required(VERSION 3.27...4.5)
 
-file(STRINGS marray-version MARRAY_VERSION_RAW)
-set(MARRAY_VERSION "${MARRAY_VERSION_RAW}")
-string(REPLACE "." ";" MARRAY_VERSION_RAW ${MARRAY_VERSION_RAW})
-list(GET MARRAY_VERSION_RAW 0 MARRAY_VERSION_MAJOR)
-list(GET MARRAY_VERSION_RAW 1 MARRAY_VERSION_MINOR)
-set(prefix ${CMAKE_INSTALL_PREFIX})
-
-set(CMAKE_C_COMPILER_NAMES clang gcc icc cc)
-set(CMAKE_CXX_COMPILER_NAMES clang++ g++ icpc c++ cxx)
+file(STRINGS marray-version MARRAY_VERSION LIMIT_COUNT 1)
 
 project(marray
     VERSION "${MARRAY_VERSION}"
@@ -17,16 +9,12 @@ project(marray
     DESCRIPTION "Expressive, easy-to-use tensor (multi-dimensional array) interfaces."
 )
 
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-
-include(FetchContent)
-include(ConfigureWrapper)
-include(ExternalProject)
-include(CheckCSourceCompiles)
+include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-option(ENABLE_TESTS "Enable building unit tests." OFF)
-option(ENABLE_COVERAGE "Enable code coverage reporting for tests (requires clang)." OFF)
+option(MARRAY_ENABLE_TESTS "Enable building unit tests." OFF)
+option(MARRAY_ENABLE_COVERAGE "Enable code coverage reporting for tests (requires clang)." OFF)
+option(MARRAY_INSTALL "Generate install and export rules for MArray." ${PROJECT_IS_TOP_LEVEL})
 
 set(MARRAY_HEADERS
     marray/detail/config.hpp
@@ -63,7 +51,7 @@ set(MARRAY_HEADERS
     marray/types.hpp
 )
 
-if(ENABLE_TESTS)
+if(MARRAY_ENABLE_TESTS)
     set(MARRAY_SOURCES
         test/dpd_marray_view.cxx
         test/dpd_marray.cxx
@@ -78,26 +66,26 @@ if(ENABLE_TESTS)
         test/short_vector.cxx
     )
 
-    set(MARRAY_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-
+    include(FetchContent)
     FetchContent_Declare(
       Catch2
       GIT_REPOSITORY https://github.com/catchorg/Catch2.git
       GIT_TAG 2b60af89e23d28eefc081bc930831ee9d45ea58b # v3.8.1
     )
     FetchContent_MakeAvailable(Catch2)
+    list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
+    include(Catch)
 
-    get_target_property(CATCH2_INCLUDES Catch2::Catch2 INTERFACE_INCLUDE_DIRECTORIES)
-    # For some reason there is an empty entry at the end of the list, and all
-    # other attempts to get rid of it do not work. If this empty entry ever goes
-    # away then this will be wrong.
-    list(POP_BACK CATCH2_INCLUDES)
-    set(CATCH2_CFLAGS "$<LIST:TRANSFORM,${CATCH2_INCLUDES},PREPEND,-I>")
+    # Evaluated at build time; $<INSTALL_INTERFACE:...> entries come out empty.
+    set(CATCH2_INCLUDES "$<TARGET_PROPERTY:Catch2::Catch2,INTERFACE_INCLUDE_DIRECTORIES>")
+    set(CATCH2_CFLAGS "$<LIST:TRANSFORM,$<LIST:FILTER,${CATCH2_INCLUDES},EXCLUDE,^$>,PREPEND,-I>")
 
-    if(ENABLE_COVERAGE)
+    if(MARRAY_ENABLE_COVERAGE)
         if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
             message(FATAL_ERROR "Clang is required for code coverage analysis.")
         endif()
+
+        include(ExternalProject)
 
         get_filename_component(LLVM_DIR ${CMAKE_CXX_COMPILER} PROGRAM)
         get_filename_component(LLVM_DIR ${LLVM_DIR} DIRECTORY)
@@ -106,18 +94,16 @@ if(ENABLE_TESTS)
         execute_process(COMMAND
             ${LLVM_CONFIG} "--cxxflags"
             OUTPUT_VARIABLE LLVM_CXXFLAGS
+            OUTPUT_STRIP_TRAILING_WHITESPACE
         )
-        string(REGEX REPLACE "^[ \t\r\n]+" "" LLVM_CXXFLAGS "${LLVM_CXXFLAGS}")
-        string(REGEX REPLACE "[ \t\r\n]+$" "" LLVM_CXXFLAGS "${LLVM_CXXFLAGS}")
-        string(REGEX REPLACE "[ \t\r\n]+" ";" LLVM_CXXFLAGS "${LLVM_CXXFLAGS}")
+        separate_arguments(LLVM_CXXFLAGS UNIX_COMMAND "${LLVM_CXXFLAGS}")
 
         execute_process(COMMAND
             ${LLVM_CONFIG} "--ldflags" "--libs" "--system-libs"
             OUTPUT_VARIABLE LLVM_LIBS
+            OUTPUT_STRIP_TRAILING_WHITESPACE
         )
-        string(REGEX REPLACE "^[ \t\r\n]+" "" LLVM_LIBS "${LLVM_LIBS}")
-        string(REGEX REPLACE "[ \t\r\n]+$" "" LLVM_LIBS "${LLVM_LIBS}")
-        string(REGEX REPLACE "[ \t\r\n]+" ";" LLVM_LIBS "${LLVM_LIBS}")
+        separate_arguments(LLVM_LIBS UNIX_COMMAND "${LLVM_LIBS}")
 
         execute_process(COMMAND
             ${CMAKE_CXX_COMPILER} "-print-resource-dir"
@@ -172,10 +158,6 @@ if(ENABLE_TESTS)
             list(APPEND CLANG_LIBS -lc++)
         endif()
 
-        if (POLICY CMP0135)
-            cmake_policy(SET CMP0135 NEW)
-        endif()
-
         ExternalProject_Add(force-cover
             URL "https://github.com/emilydolson/force-cover/archive/refs/tags/v3.0.tar.gz"
             PREFIX ${CMAKE_CURRENT_BINARY_DIR}
@@ -200,10 +182,11 @@ if(ENABLE_TESTS)
 
         foreach(file IN LISTS MARRAY_HEADERS)
             list(APPEND PROCESSED_HEADERS ${PROCESSED_DIR}/${file})
+            get_filename_component(file_dir "${PROCESSED_DIR}/${file}" DIRECTORY)
             add_custom_command(
                 OUTPUT "${PROCESSED_DIR}/${file}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${file_dir}"
                 COMMAND
-                    mkdir -p "$$(dirname" "${PROCESSED_DIR}/${file})" &&
                     ${FORCE_COVER} "${CMAKE_CURRENT_SOURCE_DIR}/${file}"
                     -- -xc++ -std=c++20
                     -resource-dir ${RESOURCE_DIR}
@@ -218,10 +201,11 @@ if(ENABLE_TESTS)
 
         foreach(file IN LISTS MARRAY_SOURCES)
             list(APPEND PROCESSED_SOURCES ${PROCESSED_DIR}/${file})
+            get_filename_component(file_dir "${PROCESSED_DIR}/${file}" DIRECTORY)
             add_custom_command(
                 OUTPUT "${PROCESSED_DIR}/${file}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${file_dir}"
                 COMMAND
-                    mkdir -p "$$(dirname" "${PROCESSED_DIR}/${file})" &&
                     ${FORCE_COVER} "${CMAKE_CURRENT_SOURCE_DIR}/${file}"
                     -- -xc++ -std=c++20
                     -resource-dir ${RESOURCE_DIR}
@@ -235,74 +219,87 @@ if(ENABLE_TESTS)
         endforeach()
 
         set(MARRAY_SOURCES ${PROCESSED_SOURCES})
-        set(MARRAY_DIR "${PROCESSED_DIR}")
     endif()
 
-    add_executable(marray-test ${MARRAY_SOURCES})
-    set_target_properties(marray-test PROPERTIES
+    add_executable(marray_tests ${MARRAY_SOURCES})
+    set_target_properties(marray_tests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin
-        RUNTIME_OUTPUT_NAME test
-        CXX_STANDARD 20
-        CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF
     )
-    target_link_libraries(marray-test Catch2::Catch2WithMain)
-    target_include_directories(marray-test PRIVATE ${MARRAY_DIR})
+    target_compile_features(marray_tests PRIVATE cxx_std_20)
+    target_link_libraries(marray_tests PRIVATE Catch2::Catch2WithMain)
 
-    if(ENABLE_COVERAGE)
-        target_compile_options(marray-test PRIVATE -fprofile-instr-generate -fcoverage-mapping)
-        target_link_options(marray-test PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+    if(MARRAY_ENABLE_COVERAGE)
+        # Build against the instrumented copies of the headers.
+        target_include_directories(marray_tests PRIVATE "${PROCESSED_DIR}")
+        target_compile_options(marray_tests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+        target_link_options(marray_tests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+    else()
+        target_link_libraries(marray_tests PRIVATE MArray::marray)
     endif()
+
+    enable_testing()
+    catch_discover_tests(marray_tests DISCOVERY_MODE PRE_TEST)
 endif()
 
 add_library(marray INTERFACE)
 add_library(MArray::marray ALIAS marray)
-target_include_directories(marray INTERFACE
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-    $<INSTALL_INTERFACE:${INSTALL_INCLUDEDIR}>
-)
+target_compile_features(marray INTERFACE cxx_std_20)
 target_sources(marray
     INTERFACE FILE_SET headers TYPE HEADERS
     FILES ${MARRAY_HEADERS}
 )
-install(TARGETS marray EXPORT marray-targets
-    FILE_SET headers DESTINATION ${INSTALL_INCLUDEDIR}
-)
-install(EXPORT marray-targets
-    FILE MArrayTargets.cmake
-    NAMESPACE MArray::
-    DESTINATION ${INSTALL_LIBDIR}/cmake/MArray
-)
 
-write_basic_package_version_file(
-    "MArrayConfigVersion.cmake"
-    VERSION ${CMAKE_PACKAGE_VERSION}
-    COMPATIBILITY AnyNewerVersion
-)
+if(MARRAY_INSTALL)
+    set(MARRAY_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_DATADIR}/cmake/MArray")
 
-install(FILES "MArrayConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/MArrayConfigVersion.cmake"
-    DESTINATION ${INSTALL_LIBDIR}/cmake/MArray
-)
-
-export(EXPORT marray-targets
-    FILE ${CMAKE_CURRENT_BINARY_DIR}/MArrayTargets.cmake
-    NAMESPACE MArray::
-)
-
-find_program(SPHINX sphinx-build HINTS "${CMAKE_CURRENT_SOURCE_DIR}/.venv/bin")
-find_program(DOXYGEN doxygen)
-
-if (SPHINX AND DOXYGEN)
-    add_custom_target(marray-docs
-        COMMAND ${SPHINX} "${CMAKE_CURRENT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_BINARY_DIR}/docs/sphinx"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/docs"
-        COMMENT "Building documentation with sphinx and doxygen"
-        VERBATIM
+    install(TARGETS marray EXPORT marray-targets
+        FILE_SET headers DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     )
-else()
-    add_custom_target(marray-docs
-        COMMAND ${CMAKE_COMMAND} -E echo
-            "sphinx and doxygen (and the sphinx plugins breathe, myst_parser, and sphinx-rtd-theme) are required for building documentation"
-        VERBATIM
+    install(EXPORT marray-targets
+        FILE MArrayTargets.cmake
+        NAMESPACE MArray::
+        DESTINATION ${MARRAY_CMAKE_INSTALL_DIR}
     )
+
+    configure_package_config_file(cmake/MArrayConfig.cmake.in
+        "${CMAKE_CURRENT_BINARY_DIR}/MArrayConfig.cmake"
+        INSTALL_DESTINATION ${MARRAY_CMAKE_INSTALL_DIR}
+    )
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/MArrayConfigVersion.cmake"
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY AnyNewerVersion
+        ARCH_INDEPENDENT
+    )
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/MArrayConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/MArrayConfigVersion.cmake"
+        DESTINATION ${MARRAY_CMAKE_INSTALL_DIR}
+    )
+
+    export(EXPORT marray-targets
+        FILE ${CMAKE_CURRENT_BINARY_DIR}/MArrayTargets.cmake
+        NAMESPACE MArray::
+    )
+endif()
+
+if(PROJECT_IS_TOP_LEVEL)
+    find_program(SPHINX sphinx-build HINTS "${CMAKE_CURRENT_SOURCE_DIR}/.venv/bin")
+    find_program(DOXYGEN doxygen)
+
+    if (SPHINX AND DOXYGEN)
+        add_custom_target(marray-docs
+            COMMAND ${SPHINX} "${CMAKE_CURRENT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_BINARY_DIR}/docs/sphinx"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/docs"
+            COMMENT "Building documentation with sphinx and doxygen"
+            VERBATIM
+        )
+    else()
+        add_custom_target(marray-docs
+            COMMAND ${CMAKE_COMMAND} -E echo
+                "sphinx and doxygen (and the sphinx plugins breathe, myst_parser, and sphinx-rtd-theme) are required for building documentation"
+            VERBATIM
+        )
+    endif()
 endif()

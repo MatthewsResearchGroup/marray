@@ -16,6 +16,18 @@ import os, subprocess
 
 subprocess.call('doxygen', shell=True)
 
+# Doxygen 1.18 emits <sectiondef kind=""> for hidden friends tagged @ingroup
+# (e.g. range_t's operators), which violates its own compound.xsd. Breathe 5
+# validates kinds strictly and aborts on it, so relabel those sections as
+# friends. This is a no-op once doxygen stops emitting the empty kind.
+import glob
+for xml in glob.glob('doxygen/xml/*.xml'):
+    with open(xml, encoding='utf-8') as f:
+        text = f.read()
+    if '<sectiondef kind="">' in text:
+        with open(xml, 'w', encoding='utf-8') as f:
+            f.write(text.replace('<sectiondef kind="">', '<sectiondef kind="friend">'))
+
 # -- Project information -----------------------------------------------------
 
 project = 'MArray'
