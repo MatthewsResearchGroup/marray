@@ -1,9 +1,7 @@
 cmake_minimum_required(VERSION 3.27...4.5)
 
-file(STRINGS marray-version MARRAY_VERSION LIMIT_COUNT 1)
-
 project(marray
-    VERSION "${MARRAY_VERSION}"
+    VERSION 1.0.0
     LANGUAGES CXX
     HOMEPAGE_URL "http://www.github.com/MatthewsResearchGroup/marray"
     DESCRIPTION "Expressive, easy-to-use tensor (multi-dimensional array) interfaces."
@@ -269,7 +267,7 @@ if(MARRAY_INSTALL)
     write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/MArrayConfigVersion.cmake"
         VERSION ${PROJECT_VERSION}
-        COMPATIBILITY AnyNewerVersion
+        COMPATIBILITY SameMajorVersion
         ARCH_INDEPENDENT
     )
     install(FILES

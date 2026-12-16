@@ -16,6 +16,17 @@ jobs:
           name: Configuring
           command: 'cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DMARRAY_ENABLE_TESTS=ON -DMARRAY_ENABLE_COVERAGE=ON'
       - run:
+          name: Checking release tag matches project version
+          command: |
+            if [ -n "${CIRCLE_TAG:-}" ]; then
+              version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt)
+              if [ "${CIRCLE_TAG#v}" != "$version" ]; then
+                echo "Tag $CIRCLE_TAG does not match project(VERSION $version) in CMakeLists.txt"
+                exit 1
+              fi
+              echo "Tag $CIRCLE_TAG matches project version $version"
+            fi
+      - run:
           name: Building
           command: 'cmake --build build -j2 --verbose'
       - run:
@@ -23,3 +34,13 @@ jobs:
           command: 'cd build && ../bin/run_tests.sh'
       - codecov/upload:
           excludes: force-cover
+
+workflows:
+  build:
+    jobs:
+      - build:
+          # Branches build as before; also build v* tags so the
+          # tag/version check above runs on releases.
+          filters:
+            tags:
+              only: /^v.*/
