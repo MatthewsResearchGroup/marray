@@ -11,15 +11,15 @@ jobs:
       - checkout
       - run:
           name: Installing Dependencies
-          command: 'sudo apt-get update && sudo apt-get install -y catch2 cmake clang llvm-dev libclang-dev make python3'
+          command: 'sudo apt-get update && sudo apt-get install -y cmake clang llvm-dev libclang-dev make python3'
       - run:
           name: Configuring
-          command: './configure CC=clang CXX=clang++ --enable-tests --enable-coverage'
+          command: 'cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DMARRAY_ENABLE_TESTS=ON -DMARRAY_ENABLE_COVERAGE=ON'
       - run:
           name: Building
-          command: 'make -j2 VERBOSE=1'
+          command: 'cmake --build build -j2 --verbose'
       - run:
           name: Unit Testing
-          command: './bin/run_tests.sh'
+          command: 'cd build && ../bin/run_tests.sh'
       - codecov/upload:
-          excludes: src/force-cover
+          excludes: force-cover
