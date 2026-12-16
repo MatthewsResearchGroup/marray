@@ -1264,6 +1264,28 @@ TEST_CASE("marray_view::access")
     CHECK(v6.data() == v1.data() + 6);
 }
 
+TEST_CASE("marray_view::origin")
+{
+    array<double, 12> data = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+
+    marray_view<double, 2> v1({4, 3}, data.data());
+
+    static_assert(is_same_v<decltype(v1.origin()), double*>);
+    static_assert(is_same_v<decltype(v1.corigin()), const double*>);
+
+    CHECK(v1.origin() == data.data());
+    CHECK(v1.corigin() == data.data());
+    CHECK(std::as_const(v1).origin() == data.data());
+
+    // rows 2..3 start at data+6; with base {1, 1} the origin is
+    // data + 6 - (1*3 + 1*1) = data + 2
+    auto v2 = view(v1[range(2, 4)]).rebased({1, 1});
+    CHECK(v2.data() == data.data() + 6);
+    CHECK(v2.origin() == data.data() + 2);
+    CHECK(v2.corigin() == data.data() + 2);
+    CHECK(std::as_const(v2).origin() == data.data() + 2);
+}
+
 TEST_CASE("varray_view::access")
 {
     array<double, 12> data = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};

@@ -2870,7 +2870,10 @@ class marray_base
 #if MARRAY_DOXYGEN
     possibly_immutable_pointer origin();
 #else
-    pointer origin() { return const_cast<marray_base&>(*this).origin(); }
+    pointer origin()
+    {
+        return const_cast<pointer>(std::as_const(*this).origin());
+    }
 
     /* Inherit docs */
     cptr origin() const
