@@ -1011,6 +1011,19 @@ TEST_CASE("marray::access")
     CHECK(v11.data() == v1.data() + 6);
 }
 
+TEST_CASE("marray::origin")
+{
+    marray<double, 2> v1({4, 3});
+
+    static_assert(is_same_v<decltype(v1.origin()), double*>);
+    static_assert(is_same_v<decltype(v1.corigin()), const double*>);
+    static_assert(is_same_v<decltype(std::as_const(v1).origin()), const double*>);
+
+    CHECK(v1.origin() == v1.data());
+    CHECK(v1.corigin() == v1.data());
+    CHECK(std::as_const(v1).origin() == v1.data());
+}
+
 TEST_CASE("varray::access")
 {
     array<double, 12> data = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
